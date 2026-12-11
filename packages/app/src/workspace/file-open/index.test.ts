@@ -3,6 +3,8 @@ import {
   createWorkspaceFileTabTarget,
   normalizeWorkspaceFileLocation,
   resolveWorkspaceFilePaths,
+  resolveWorktreeDiffFilePaths,
+  resolveWorktreeRepoRelativeFilePath,
   workspaceFileLocationsEqual,
 } from ".";
 
@@ -199,5 +201,177 @@ describe("resolveWorkspaceFilePaths", () => {
     expect(
       resolveWorkspaceFilePaths({ path: "/Users/me/repo", workspaceRoot: "/Users/me/repo" }),
     ).toBeNull();
+  });
+});
+
+describe("resolveWorktreeDiffFilePaths", () => {
+  it("resolves files at the worktree root including through a directory symlink", () => {
+    expect(
+      resolveWorktreeDiffFilePaths({
+        diffPath: "note.txt",
+        cwd: "/tmp/symlink-repo",
+        repoRoot: "/tmp/real-repo",
+        worktreeRelativeCwd: "",
+      }),
+    ).toEqual({
+      fileRoot: "/tmp/real-repo",
+      repoRelativePath: "note.txt",
+      absolutePath: "/tmp/real-repo/note.txt",
+      workspaceRelativePath: "note.txt",
+      workspaceTarget: "note.txt",
+    });
+  });
+
+  it("strips the project prefix for inside-project files and preserves absolute targets outside it", () => {
+    const scope = {
+      cwd: "/tmp/symlink-repo/packages/app",
+      repoRoot: "/tmp/real-repo",
+      worktreeRelativeCwd: "packages/app",
+    };
+
+    expect(
+      resolveWorktreeDiffFilePaths({
+        diffPath: "packages/app/src/index.ts",
+        ...scope,
+      }),
+    ).toEqual({
+      fileRoot: "/tmp/real-repo",
+      repoRelativePath: "packages/app/src/index.ts",
+      absolutePath: "/tmp/real-repo/packages/app/src/index.ts",
+      workspaceRelativePath: "src/index.ts",
+      workspaceTarget: "src/index.ts",
+    });
+
+    expect(
+      resolveWorktreeDiffFilePaths({
+        diffPath: "packages/app-legacy/index.ts",
+        ...scope,
+      }),
+    ).toEqual({
+      fileRoot: "/tmp/real-repo",
+      repoRelativePath: "packages/app-legacy/index.ts",
+      absolutePath: "/tmp/real-repo/packages/app-legacy/index.ts",
+      workspaceRelativePath: null,
+      workspaceTarget: "/tmp/real-repo/packages/app-legacy/index.ts",
+    });
+
+    expect(
+      resolveWorktreeDiffFilePaths({
+        diffPath: "README.md",
+        ...scope,
+      }),
+    ).toEqual({
+      fileRoot: "/tmp/real-repo",
+      repoRelativePath: "README.md",
+      absolutePath: "/tmp/real-repo/README.md",
+      workspaceRelativePath: null,
+      workspaceTarget: "/tmp/real-repo/README.md",
+    });
+  });
+
+  it("handles outside-worktree cwd (null) and Windows case variations", () => {
+    expect(
+      resolveWorktreeDiffFilePaths({
+        diffPath: "src/index.ts",
+        cwd: "/other/dir",
+        repoRoot: "/real/repo",
+        worktreeRelativeCwd: null,
+      }),
+    ).toEqual({
+      fileRoot: "/real/repo",
+      repoRelativePath: "src/index.ts",
+      absolutePath: "/real/repo/src/index.ts",
+      workspaceRelativePath: null,
+      workspaceTarget: "/real/repo/src/index.ts",
+    });
+
+    expect(
+      resolveWorktreeDiffFilePaths({
+        diffPath: "Packages/App/src/index.ts",
+        cwd: "c:\\repo\\packages\\app",
+        repoRoot: "C:\\Repo",
+        worktreeRelativeCwd: "packages/app",
+      }),
+    ).toEqual({
+      fileRoot: "C:\\Repo",
+      repoRelativePath: "Packages/App/src/index.ts",
+      absolutePath: "C:\\Repo\\Packages\\App\\src\\index.ts",
+      workspaceRelativePath: "src/index.ts",
+      workspaceTarget: "src/index.ts",
+    });
+  });
+
+  it("falls back gracefully when worktreeRelativeCwd is undefined on older daemons", () => {
+    expect(
+      resolveWorktreeDiffFilePaths({
+        diffPath: "packages/app/src/index.ts",
+        cwd: "/repo/packages/app",
+        repoRoot: "/repo",
+        worktreeRelativeCwd: undefined,
+      }),
+    ).toEqual({
+      fileRoot: "/repo",
+      repoRelativePath: "packages/app/src/index.ts",
+      absolutePath: "/repo/packages/app/src/index.ts",
+      workspaceRelativePath: "src/index.ts",
+      workspaceTarget: "src/index.ts",
+    });
+
+    expect(
+      resolveWorktreeDiffFilePaths({
+        diffPath: "src/index.ts",
+        cwd: "/repo",
+        repoRoot: null,
+        worktreeRelativeCwd: undefined,
+      }),
+    ).toEqual({
+      fileRoot: "/repo",
+      repoRelativePath: "src/index.ts",
+      absolutePath: "/repo/src/index.ts",
+      workspaceRelativePath: "src/index.ts",
+      workspaceTarget: "src/index.ts",
+    });
+  });
+});
+
+describe("resolveWorktreeRepoRelativeFilePath", () => {
+  it("prepends worktreeRelativeCwd for workspace-relative files and resolves outside files inside repoRoot", () => {
+    const scope = {
+      cwd: "/tmp/symlink-repo/packages/app",
+      repoRoot: "/tmp/real-repo",
+      worktreeRelativeCwd: "packages/app",
+    };
+
+    expect(
+      resolveWorktreeRepoRelativeFilePath({
+        path: "src/index.ts",
+        ...scope,
+      }),
+    ).toBe("packages/app/src/index.ts");
+
+    expect(
+      resolveWorktreeRepoRelativeFilePath({
+        path: "/tmp/real-repo/README.md",
+        ...scope,
+      }),
+    ).toBe("README.md");
+
+    expect(
+      resolveWorktreeRepoRelativeFilePath({
+        path: "/tmp/outside.txt",
+        ...scope,
+      }),
+    ).toBeNull();
+  });
+
+  it("keeps repo-root paths unchanged through a directory symlink", () => {
+    expect(
+      resolveWorktreeRepoRelativeFilePath({
+        path: "note.txt",
+        cwd: "/tmp/symlink-repo",
+        repoRoot: "/tmp/real-repo",
+        worktreeRelativeCwd: "",
+      }),
+    ).toBe("note.txt");
   });
 });

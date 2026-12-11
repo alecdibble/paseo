@@ -4,11 +4,14 @@ import type { DesktopOpenTarget, OpenDesktopTargetInput } from "@/workspace/desk
 import {
   type ResolvedWorkspaceFilePaths,
   resolveWorkspaceFilePaths,
+  resolveWorktreeRepoRelativeFilePath,
   type WorkspaceFileLocation,
 } from "@/workspace/file-open";
 
 interface CheckoutStatusForOpenTarget {
   isGit: boolean;
+  repoRoot?: string | null;
+  worktreeRelativeCwd?: string | null;
   remoteUrl?: string | null;
   forgeWeb?: ForgeWeb | null;
   currentBranch?: string | null;
@@ -150,6 +153,7 @@ function buildForgeWebUrl(
 }
 
 function planForgeOpenTarget(input: {
+  workspaceDirectory: string;
   activeFile?: WorkspaceFileLocation | null;
   resolvedFile: ResolvedWorkspaceFilePaths | null;
   checkoutStatus?: CheckoutStatusForOpenTarget | null;
@@ -162,11 +166,20 @@ function planForgeOpenTarget(input: {
   if (!forge) {
     return null;
   }
+  const blobPath = input.activeFile
+    ? resolveWorktreeRepoRelativeFilePath({
+        path: input.activeFile.path,
+        cwd: input.workspaceDirectory,
+        repoRoot: input.checkoutStatus.repoRoot,
+        worktreeRelativeCwd: input.checkoutStatus.worktreeRelativeCwd,
+        resolvedFile: input.resolvedFile,
+      })
+    : null;
   const url = buildForgeWebUrl(forge, {
     remoteUrl: input.checkoutStatus.remoteUrl,
     forgeWeb: input.checkoutStatus.forgeWeb,
     branch: input.checkoutStatus.currentBranch,
-    path: input.resolvedFile?.relativePath ?? null,
+    path: blobPath,
     lineStart: input.activeFile?.lineStart,
     lineEnd: input.activeFile?.lineEnd,
   });
